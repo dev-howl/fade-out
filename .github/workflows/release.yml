@@ -12,26 +12,58 @@ jobs:
     runs-on: macos-15
     env:
       HAS_SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
+      HAS_DEVELOPER_ID: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Test
         run: swift test
       - name: Test buffer layouts
         run: sh scripts/test_dsp.sh
-      - name: Build universal app
+      - name: Import Developer ID certificate
+        if: env.HAS_DEVELOPER_ID == 'true'
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
+          test -n "$APPLE_CERTIFICATE_PASSWORD" || { echo "APPLE_CERTIFICATE_PASSWORD is required with APPLE_CERTIFICATE_BASE64"; exit 1; }
+          test -n "$KEYCHAIN_PASSWORD" || { echo "KEYCHAIN_PASSWORD is required with APPLE_CERTIFICATE_BASE64"; exit 1; }
+          certificate_path="$RUNNER_TEMP/fadeout-developer-id.p12"
+          keychain_path="$RUNNER_TEMP/fadeout-signing.keychain-db"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$certificate_path"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security import "$certificate_path" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$keychain_path"
+          security list-keychain -d user -s "$keychain_path"
+      - name: Build universal app
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          signing_args=(CODE_SIGNING_ALLOWED=NO)
+          if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
+            test -n "$APPLE_TEAM_ID" || { echo "APPLE_TEAM_ID is required with APPLE_CERTIFICATE_BASE64"; exit 1; }
+            signing_args=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual \
+              'CODE_SIGN_IDENTITY=Developer ID Application' "DEVELOPMENT_TEAM=$APPLE_TEAM_ID")
+          fi
           xcodebuild -project FadeOut.xcodeproj -scheme "FadeOut App" -configuration Release \
             -derivedDataPath DerivedData ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            CODE_SIGNING_ALLOWED=NO build
+            "${signing_args[@]}" build
           lipo -archs DerivedData/Build/Products/Release/FadeOut.app/Contents/MacOS/FadeOut
-          codesign --force --deep --sign - DerivedData/Build/Products/Release/FadeOut.app
+          if [[ "$HAS_DEVELOPER_ID" != "true" ]]; then
+            codesign --force --deep --sign - DerivedData/Build/Products/Release/FadeOut.app
+          fi
           codesign --verify --deep --strict --verbose=2 DerivedData/Build/Products/Release/FadeOut.app
           ditto -c -k --sequesterRsrc --keepParent \
             DerivedData/Build/Products/Release/FadeOut.app FadeOut.app.zip
-          hdiutil create -volname "Fade Out" \
-            -srcfolder DerivedData/Build/Products/Release/FadeOut.app \
-            -ov -format UDZO "FadeOut-${GITHUB_REF_NAME#v}-unsigned-universal.dmg"
+          dmg_root="$RUNNER_TEMP/FadeOutDMG"
+          mkdir -p "$dmg_root"
+          ditto DerivedData/Build/Products/Release/FadeOut.app "$dmg_root/FadeOut.app"
+          ln -s /Applications "$dmg_root/Applications"
+          hdiutil create -volname "Fade Out" -srcfolder "$dmg_root" -ov -format UDZO \
+            "FadeOut-${GITHUB_REF_NAME#v}-universal.dmg"
           pkgbuild --component DerivedData/Build/Products/Release/FadeOut.app \
             --install-location /Applications --identifier com.howldev.fadeout.pkg \
             --version "${GITHUB_REF_NAME#v}" FadeOut-unsigned-universal.pkg
@@ -60,7 +92,7 @@ jobs:
           path: |
             FadeOut.app.zip
             FadeOut-unsigned-universal.pkg
-            FadeOut-*-unsigned-universal.dmg
+            FadeOut-*-universal.dmg
       - name: Upload signed update feed artifact
         if: env.HAS_SPARKLE_KEY == 'true'
         uses: actions/upload-artifact@v4
@@ -71,11 +103,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(FadeOut.app.zip FadeOut-unsigned-universal.pkg "FadeOut-${GITHUB_REF_NAME#v}-unsigned-universal.dmg")
+          assets=(FadeOut.app.zip FadeOut-unsigned-universal.pkg "FadeOut-${GITHUB_REF_NAME#v}-universal.dmg")
           if [[ -f appcast.xml ]]; then
             assets+=(appcast.xml)
-            notes="Universal Fade Out build with a signed in-app update feed. The app is ad-hoc signed for integrity but still requires Developer ID signing and notarization for frictionless public distribution."
+            if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
+              notes="Universal Fade Out build with Developer ID code signing and a signed in-app update feed. The app is not notarized."
+            else
+              notes="Universal Fade Out build with an ad-hoc signature and signed in-app update feed. It is not Developer ID signed or notarized."
+            fi
           else
-            notes="Universal Fade Out build for Apple silicon and Intel. The app is ad-hoc signed for integrity but is not Developer ID signed or notarized. The signed in-app update feed is not included because SPARKLE_PRIVATE_KEY is not configured; download updates from this release."
+            if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
+              notes="Universal Fade Out build with Developer ID code signing. The app is not notarized. The signed in-app update feed is not included because SPARKLE_PRIVATE_KEY is not configured."
+            else
+              notes="Universal Fade Out build for Apple silicon and Intel. The app is ad-hoc signed for integrity but is not Developer ID signed or notarized. The signed in-app update feed is not included because SPARKLE_PRIVATE_KEY is not configured; download updates from this release."
+            fi
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" --draft --title "$GITHUB_REF_NAME" --notes "$notes"

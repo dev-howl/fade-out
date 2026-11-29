@@ -659,11 +659,8 @@ struct MixerView: View {
     }
 
     private func verticalFader(value: Binding<Double>, label: String) -> some View {
-        Slider(value: value, in: 0...1)
-            .tint(violet)
-            .controlSize(.mini)
+        ForestFader(value: value, color: violet)
             .frame(width: 76)
-            .faderTrackFrame(color: violet)
             .rotationEffect(.degrees(-90))
             .frame(width: 20, height: 76)
             .accessibilityLabel(label)
@@ -674,10 +671,8 @@ struct MixerView: View {
             Text("master")
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(mutedInk)
-            Slider(value: Binding(get: { model.masterVolume }, set: model.setMaster), in: 0...1)
-                .tint(violet)
-                .controlSize(.small)
-                .faderTrackFrame(color: violet)
+            ForestFader(value: Binding(get: { model.masterVolume }, set: model.setMaster),
+                         color: violet)
                 .accessibilityLabel("Master volume")
             Text("\(Int(model.masterVolume * 100))%")
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -713,6 +708,7 @@ struct MixerView: View {
                     LazyVStack(spacing: 0) {
                         ForEach(mixerItems) { item in mixerItem(item) }
                     }
+                    .padding(.trailing, 8)
                     .padding(.vertical, 2)
                     .background(NativeScrollerStyler(axis: .vertical))
                 }
@@ -794,9 +790,9 @@ struct MixerView: View {
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .monospacedDigit().foregroundStyle(volume < 0.999 ? violet : mutedInk)
                 }
-                Slider(value: Binding(get: { groupVolume(liveRows(in: group)) },
-                                      set: { model.setVolume($0, for: liveRows(in: group)) }), in: 0...1)
-                    .tint(violet).controlSize(.small).faderTrackFrame(color: violet)
+                ForestFader(value: Binding(get: { groupVolume(liveRows(in: group)) },
+                                           set: { model.setVolume($0, for: liveRows(in: group)) }),
+                             color: violet)
                     .accessibilityLabel("\(group.kind.title) volume")
             }
             Button { model.toggleMute(rows) } label: {
@@ -860,15 +856,13 @@ struct MixerView: View {
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded)).monospacedDigit()
                         .foregroundStyle(row.volume < 0.999 ? violet : mutedInk)
                 }
-                Slider(
+                ForestFader(
                     value: Binding(
                         get: { model.rows.first(where: { $0.id == row.id })?.volume ?? row.volume },
                         set: { model.setVolume($0, for: row) }
-                    ), in: 0...1
+                    ),
+                    color: violet
                 )
-                .tint(violet)
-                .controlSize(.small)
-                .faderTrackFrame(color: violet)
                 .accessibilityLabel("\(row.name) volume")
             }
             Button { model.toggleMute(row) } label: {
@@ -967,19 +961,6 @@ struct MixerView: View {
 }
 
 private extension View {
-    func faderTrackFrame(color: Color) -> some View {
-        background {
-            Capsule()
-                .fill(.white.opacity(0.12))
-                .frame(height: 4)
-                .overlay {
-                    Capsule()
-                        .stroke(color.opacity(0.16), lineWidth: 0.5)
-                }
-                .allowsHitTesting(false)
-        }
-    }
-
     func glassCard() -> some View {
         background(.white.opacity(0.40), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
@@ -991,6 +972,62 @@ private extension View {
 
     func sectionLabel(color: Color) -> some View {
         font(.system(size: 10, weight: .semibold, design: .rounded)).tracking(1.1).foregroundStyle(color)
+    }
+}
+
+private struct ForestFader: View {
+    @Binding var value: Double
+    let color: Color
+
+    private let knobSize: CGFloat = 17
+
+    var body: some View {
+        GeometryReader { geometry in
+            let travel = max(0, geometry.size.width - knobSize)
+            let progress = min(1, max(0, value))
+            let knobOffset = travel * progress
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.42))
+                    .frame(height: 4)
+                    .overlay {
+                        Capsule().stroke(color.opacity(0.14), lineWidth: 0.65)
+                    }
+
+                Capsule()
+                    .fill(color.opacity(0.96))
+                    .frame(width: knobOffset + knobSize / 2, height: 4)
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: knobSize, height: knobSize)
+                    .overlay {
+                        Circle().stroke(color.opacity(0.12), lineWidth: 0.7)
+                    }
+                    .shadow(color: Color.black.opacity(0.10), radius: 2.5, y: 1)
+                    .offset(x: knobOffset)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        guard travel > 0 else { return }
+                        value = min(1, max(0, (drag.location.x - knobSize / 2) / travel))
+                    }
+            )
+        }
+        .frame(height: 19)
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue("\(Int(value * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(1, value + 0.05)
+            case .decrement: value = max(0, value - 0.05)
+            @unknown default: break
+            }
+        }
     }
 }
 

@@ -348,6 +348,19 @@ final class MixerModel: ObservableObject {
 
     func setLaunchAtLogin(_ enabled: Bool) {
         if enabled {
+#if arch(x86_64)
+            // SMAppService can return "Operation not permitted" for ad-hoc signed
+            // universal apps on Intel. Use the standard per-user LaunchAgent path
+            // directly on the Intel slice instead of showing a failing permission flow.
+            do {
+                try installFallbackLoginItem()
+                launchAtLogin = true
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                launchAtLogin = false
+            }
+#else
             do {
                 try SMAppService.mainApp.register()
                 launchAtLogin = SMAppService.mainApp.status != .notRegistered
@@ -366,6 +379,7 @@ final class MixerModel: ObservableObject {
                     launchAtLogin = false
                 }
             }
+#endif
         } else {
             do {
                 if SMAppService.mainApp.status != .notRegistered {
