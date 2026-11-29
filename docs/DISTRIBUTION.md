@@ -1,12 +1,12 @@
 # Signing and notarization
 
-The release workflow builds a universal `arm64` and `x86_64` app and applies an ad-hoc signature so the bundle has a valid integrity seal. The artifact is useful for testing and Sparkle updates, but it is not Developer ID signed or notarized.
+The release workflow builds a universal `arm64` and `x86_64` app, ZIP, DMG, and package. It applies an ad-hoc signature so the bundle has a valid integrity seal, but the artifacts are not Developer ID signed or notarized. macOS may require approval on first launch.
 
 ## In-app updates
 
 Fade Out uses Sparkle 2.10.1. Its update feed is published as `appcast.xml` on each GitHub Release, and the app checks the latest release feed. Update archives are verified with the EdDSA public key embedded in `Info.plist` before Sparkle installs and relaunches the app.
 
-Before creating a release, export the Sparkle private key from the maintainer Mac and save its file contents as the GitHub Actions secret `SPARKLE_PRIVATE_KEY`:
+To include the signed Sparkle update feed in a release, export the Sparkle private key from the maintainer Mac and save its file contents as the GitHub Actions secret `SPARKLE_PRIVATE_KEY` before tagging:
 
 ```sh
 DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys -x /private/tmp/fadeout-sparkle-private-key

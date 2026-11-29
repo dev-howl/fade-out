@@ -10,6 +10,8 @@ permissions:
 jobs:
   universal-app:
     runs-on: macos-15
+    env:
+      HAS_SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Test
@@ -27,14 +29,17 @@ jobs:
           codesign --verify --deep --strict --verbose=2 DerivedData/Build/Products/Release/FadeOut.app
           ditto -c -k --sequesterRsrc --keepParent \
             DerivedData/Build/Products/Release/FadeOut.app FadeOut.app.zip
+          hdiutil create -volname "Fade Out" \
+            -srcfolder DerivedData/Build/Products/Release/FadeOut.app \
+            -ov -format UDZO "FadeOut-${GITHUB_REF_NAME#v}-unsigned-universal.dmg"
           pkgbuild --component DerivedData/Build/Products/Release/FadeOut.app \
             --install-location /Applications --identifier com.howldev.fadeout.pkg \
             --version "${GITHUB_REF_NAME#v}" FadeOut-unsigned-universal.pkg
       - name: Generate signed update feed
+        if: env.HAS_SPARKLE_KEY == 'true'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          test -n "$SPARKLE_PRIVATE_KEY" || { echo "SPARKLE_PRIVATE_KEY is required"; exit 1; }
           mkdir SparkleUpdates
           cp FadeOut.app.zip SparkleUpdates/
           printf 'Fade Out %s\n' "${GITHUB_REF_NAME#v}" > SparkleUpdates/FadeOut.app.md
@@ -55,8 +60,22 @@ jobs:
           path: |
             FadeOut.app.zip
             FadeOut-unsigned-universal.pkg
-            appcast.xml
+            FadeOut-*-unsigned-universal.dmg
+      - name: Upload signed update feed artifact
+        if: env.HAS_SPARKLE_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FadeOut-appcast
+          path: appcast.xml
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" FadeOut.app.zip FadeOut-unsigned-universal.pkg appcast.xml --draft --title "$GITHUB_REF_NAME" --notes "Universal Fade Out build with a signed in-app update feed. The app is ad-hoc signed for integrity but still requires Developer ID signing and notarization for frictionless public distribution."
+        run: |
+          assets=(FadeOut.app.zip FadeOut-unsigned-universal.pkg "FadeOut-${GITHUB_REF_NAME#v}-unsigned-universal.dmg")
+          if [[ -f appcast.xml ]]; then
+            assets+=(appcast.xml)
+            notes="Universal Fade Out build with a signed in-app update feed. The app is ad-hoc signed for integrity but still requires Developer ID signing and notarization for frictionless public distribution."
+          else
+            notes="Universal Fade Out build for Apple silicon and Intel. The app is ad-hoc signed for integrity but is not Developer ID signed or notarized. The signed in-app update feed is not included because SPARKLE_PRIVATE_KEY is not configured; download updates from this release."
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --draft --title "$GITHUB_REF_NAME" --notes "$notes"
