@@ -34,7 +34,7 @@ The reusable audio engine is also a Swift package: `swift build` and `swift test
 
 Download the universal DMG from this repository's Releases page. The release workflow creates the universal app, DMG, and package. Fade Out checks the latest GitHub release directly and installs its universal DMG; no separate update feed is required. Homebrew cask `fade-out` is planned and is not available yet.
 
-Release builds are universal for Apple silicon and Intel. They are Developer ID signed when the signing certificate is configured; otherwise they use an ad-hoc signature. Releases are not notarized, so macOS may still require explicit approval on first launch.
+Release builds are universal for Apple silicon and Intel. They embed the same designated requirement on every build so macOS can retain privacy approval across updates. They are not Developer ID signed or notarized, so macOS still requires explicit approval on first installation.
 
 ## How it works
 

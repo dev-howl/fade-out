@@ -10,51 +10,23 @@ permissions:
 jobs:
   universal-app:
     runs-on: macos-15
-    env:
-      HAS_DEVELOPER_ID: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Test
         run: swift test
       - name: Test buffer layouts
         run: sh scripts/test_dsp.sh
-      - name: Import Developer ID certificate
-        if: env.HAS_DEVELOPER_ID == 'true'
-        env:
-          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-        run: |
-          test -n "$APPLE_CERTIFICATE_PASSWORD" || { echo "APPLE_CERTIFICATE_PASSWORD is required with APPLE_CERTIFICATE_BASE64"; exit 1; }
-          test -n "$KEYCHAIN_PASSWORD" || { echo "KEYCHAIN_PASSWORD is required with APPLE_CERTIFICATE_BASE64"; exit 1; }
-          certificate_path="$RUNNER_TEMP/fadeout-developer-id.p12"
-          keychain_path="$RUNNER_TEMP/fadeout-signing.keychain-db"
-          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$certificate_path"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security set-keychain-settings -lut 21600 "$keychain_path"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security import "$certificate_path" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$keychain_path"
-          security list-keychain -d user -s "$keychain_path"
       - name: Build universal app
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          signing_args=(CODE_SIGNING_ALLOWED=NO)
-          if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
-            test -n "$APPLE_TEAM_ID" || { echo "APPLE_TEAM_ID is required with APPLE_CERTIFICATE_BASE64"; exit 1; }
-            signing_args=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Manual \
-              'CODE_SIGN_IDENTITY=Developer ID Application' "DEVELOPMENT_TEAM=$APPLE_TEAM_ID")
-          fi
           xcodebuild -project FadeOut.xcodeproj -scheme "FadeOut App" -configuration Release \
             -derivedDataPath DerivedData ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            "${signing_args[@]}" build
+            CODE_SIGNING_ALLOWED=NO build
+          codesign --force --deep --sign - --requirements Config/FadeOut.requirements \
+            DerivedData/Build/Products/Release/FadeOut.app
           lipo -archs DerivedData/Build/Products/Release/FadeOut.app/Contents/MacOS/FadeOut
-          if [[ "$HAS_DEVELOPER_ID" != "true" ]]; then
-            codesign --force --deep --sign - DerivedData/Build/Products/Release/FadeOut.app
-          fi
           codesign --verify --deep --strict --verbose=2 DerivedData/Build/Products/Release/FadeOut.app
+          codesign -dr - DerivedData/Build/Products/Release/FadeOut.app 2>&1 | tee designated-requirement.txt
           ditto -c -k --sequesterRsrc --keepParent \
             DerivedData/Build/Products/Release/FadeOut.app FadeOut.app.zip
           dmg_root="$RUNNER_TEMP/FadeOutDMG"
@@ -74,14 +46,8 @@ jobs:
             FadeOut.app.zip
             FadeOut-unsigned-universal.pkg
             FadeOut-*-universal.dmg
+            designated-requirement.txt
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          assets=(FadeOut.app.zip FadeOut-unsigned-universal.pkg "FadeOut-${GITHUB_REF_NAME#v}-universal.dmg")
-          if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
-            notes="Universal Fade Out build with Developer ID code signing. The app is not notarized."
-          else
-            notes="Universal Fade Out build for Apple silicon and Intel. The app is ad-hoc signed for integrity but is not Developer ID signed or notarized."
-          fi
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --draft --title "$GITHUB_REF_NAME" --notes "$notes"
+        run: gh release create "$GITHUB_REF_NAME" FadeOut.app.zip FadeOut-unsigned-universal.pkg FadeOut-*-universal.dmg --draft --title "$GITHUB_REF_NAME" --notes "Universal Fade Out build. The app updates directly from the release DMG."

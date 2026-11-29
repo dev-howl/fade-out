@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class UpdateController: ObservableObject {
     static let websiteURL = URL(string: "https://leon-bishop.github.io/fade-out/")!
-    private static let latestReleaseURL = URL(string: "https://api.github.com/repos/leon-bishop/fade-out/releases/latest")!
+    private static let latestReleaseURL = URL(string: "https://github.com/Leon-Bishop/fade-out/releases/latest")!
     private static let automaticUpdatesKey = "FadeOutAutomaticallyInstallsUpdates"
 
     @Published private(set) var automaticallyUpdates: Bool
@@ -78,13 +78,28 @@ final class UpdateController: ObservableObject {
         var request = URLRequest(url: latestReleaseURL)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 15
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("FadeOut-Updater", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        request.setValue("FadeOut-Updater/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")",
+                         forHTTPHeaderField: "User-Agent")
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let finalURL = http.url,
+              finalURL.scheme == "https",
+              finalURL.host?.lowercased() == "github.com",
+              let tag = finalURL.pathComponents.last,
+              finalURL.path.contains("/releases/tag/"),
+              !tag.isEmpty else {
             throw UpdateError.releaseUnavailable
         }
-        return try JSONDecoder().decode(GitHubRelease.self, from: data)
+        let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+        guard !version.isEmpty,
+              let downloadURL = URL(string: "https://github.com/Leon-Bishop/fade-out/releases/download/\(tag)/FadeOut-\(version)-universal.dmg") else {
+            throw UpdateError.releaseUnavailable
+        }
+        return GitHubRelease(tagName: tag,
+                             assets: [GitHubAsset(name: "FadeOut-\(version)-universal.dmg",
+                                                  browserDownloadURL: downloadURL)])
     }
 
     nonisolated private static func prepareDownloadedUpdate(_ downloadedFile: URL,
