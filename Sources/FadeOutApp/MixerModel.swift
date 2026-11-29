@@ -47,7 +47,11 @@ final class MixerModel: ObservableObject {
         selectedOutputUID = ""
         followsSystemOutput = true
         settings.outputDeviceUID = nil
+#if arch(x86_64)
+        launchAtLogin = fallbackLoginItemIsInstalled
+#else
         launchAtLogin = SMAppService.mainApp.status == .enabled || fallbackLoginItemIsInstalled
+#endif
         if let previewRows {
             rows = previewRows
             return
@@ -381,6 +385,16 @@ final class MixerModel: ObservableObject {
             }
 #endif
         } else {
+#if arch(x86_64)
+            do {
+                try removeFallbackLoginItem()
+                launchAtLogin = false
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                launchAtLogin = fallbackLoginItemIsInstalled
+            }
+#else
             do {
                 if SMAppService.mainApp.status != .notRegistered {
                     try SMAppService.mainApp.unregister()
@@ -392,6 +406,7 @@ final class MixerModel: ObservableObject {
                 errorMessage = error.localizedDescription
                 launchAtLogin = SMAppService.mainApp.status != .notRegistered || fallbackLoginItemIsInstalled
             }
+#endif
         }
     }
 
@@ -409,16 +424,34 @@ final class MixerModel: ObservableObject {
         let url = fallbackLoginItemURL
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
+        let appURL = Bundle.main.bundleURL.standardizedFileURL
+        guard appURL.pathExtension == "app" else {
+            throw NSError(domain: "FadeOutLoginItem", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Move Fade Out to Applications before enabling Launch at login."])
+        }
         let propertyList: [String: Any] = [
             "Label": "com.howldev.fadeout.launch-at-login",
-            "ProgramArguments": ["/usr/bin/open", "-gj", "-b", "com.howldev.fadeout"],
+            // Intel login sessions can expose Core Audio before its process-tap service is
+            // actually ready. Delay launch briefly so Fade Out starts cleanly after reboot.
+            "ProgramArguments": [
+                "/bin/zsh", "-c",
+                "/bin/sleep 3; exec /usr/bin/open -gja \"$1\"",
+                "fadeout-login", appURL.path
+            ],
             "RunAtLoad": true,
+            "KeepAlive": false,
+            "ProcessType": "Interactive",
             "LimitLoadToSessionType": "Aqua"
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: propertyList,
                                                       format: .xml,
                                                       options: 0)
         try data.write(to: url, options: .atomic)
+        guard (try? PropertyListSerialization.propertyList(from: Data(contentsOf: url),
+                                                           options: [], format: nil)) != nil else {
+            throw NSError(domain: "FadeOutLoginItem", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "Fade Out couldn’t save its login item."])
+        }
     }
 
     private func removeFallbackLoginItem() throws {

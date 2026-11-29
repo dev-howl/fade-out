@@ -14,9 +14,4 @@
     <key>LSUIElement</key><true/>
     <key>NSAudioCaptureUsageDescription</key><string>Fade Out captures audio from apps you adjust so it can play them at your chosen volume.</string>
     <key>NSHumanReadableCopyright</key><string>Made by Howl Dev</string>
-    <key>SUFeedURL</key><string>https://github.com/Leon-Bishop/fade-out/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key><string>HL+ei9oHBL6PkODSTDvlwNwnhV9CH+hfRYYwChnjIfk=</string>
-    <key>SUEnableAutomaticChecks</key><true/>
-    <key>SUAutomaticallyUpdate</key><false/>
-    <key>SUScheduledCheckInterval</key><integer>86400</integer>
 </dict></plist>

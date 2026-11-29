@@ -11,7 +11,6 @@ jobs:
   universal-app:
     runs-on: macos-15
     env:
-      HAS_SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
       HAS_DEVELOPER_ID: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -67,24 +66,6 @@ jobs:
           pkgbuild --component DerivedData/Build/Products/Release/FadeOut.app \
             --install-location /Applications --identifier com.howldev.fadeout.pkg \
             --version "${GITHUB_REF_NAME#v}" FadeOut-unsigned-universal.pkg
-      - name: Generate signed update feed
-        if: env.HAS_SPARKLE_KEY == 'true'
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: |
-          mkdir SparkleUpdates
-          cp FadeOut.app.zip SparkleUpdates/
-          printf 'Fade Out %s\n' "${GITHUB_REF_NAME#v}" > SparkleUpdates/FadeOut.app.md
-          printf '%s' "$SPARKLE_PRIVATE_KEY" | \
-            DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast \
-              --ed-key-file - \
-              --download-url-prefix "https://github.com/Leon-Bishop/fade-out/releases/download/$GITHUB_REF_NAME/" \
-              --link "https://leon-bishop.github.io/fade-out/" \
-              --embed-release-notes \
-              --maximum-versions 1 \
-              --maximum-deltas 0 \
-              -o "$GITHUB_WORKSPACE/appcast.xml" \
-              SparkleUpdates
       - name: Upload release build
         uses: actions/upload-artifact@v4
         with:
@@ -93,29 +74,14 @@ jobs:
             FadeOut.app.zip
             FadeOut-unsigned-universal.pkg
             FadeOut-*-universal.dmg
-      - name: Upload signed update feed artifact
-        if: env.HAS_SPARKLE_KEY == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: FadeOut-appcast
-          path: appcast.xml
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           assets=(FadeOut.app.zip FadeOut-unsigned-universal.pkg "FadeOut-${GITHUB_REF_NAME#v}-universal.dmg")
-          if [[ -f appcast.xml ]]; then
-            assets+=(appcast.xml)
-            if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
-              notes="Universal Fade Out build with Developer ID code signing and a signed in-app update feed. The app is not notarized."
-            else
-              notes="Universal Fade Out build with an ad-hoc signature and signed in-app update feed. It is not Developer ID signed or notarized."
-            fi
+          if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
+            notes="Universal Fade Out build with Developer ID code signing. The app is not notarized."
           else
-            if [[ "$HAS_DEVELOPER_ID" == "true" ]]; then
-              notes="Universal Fade Out build with Developer ID code signing. The app is not notarized. The signed in-app update feed is not included because SPARKLE_PRIVATE_KEY is not configured."
-            else
-              notes="Universal Fade Out build for Apple silicon and Intel. The app is ad-hoc signed for integrity but is not Developer ID signed or notarized. The signed in-app update feed is not included because SPARKLE_PRIVATE_KEY is not configured; download updates from this release."
-            fi
+            notes="Universal Fade Out build for Apple silicon and Intel. The app is ad-hoc signed for integrity but is not Developer ID signed or notarized."
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" --draft --title "$GITHUB_REF_NAME" --notes "$notes"

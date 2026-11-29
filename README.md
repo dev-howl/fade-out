@@ -32,9 +32,9 @@ The reusable audio engine is also a Swift package: `swift build` and `swift test
 
 ### Releases
 
-Download the universal macOS DMG from this repository's Releases page. Releases also include `FadeOut.app.zip`; the signed Sparkle update feed is generated when the repository's `SPARKLE_PRIVATE_KEY` secret is configured. The workflow can use a Developer ID certificate when configured; without it, builds are ad-hoc signed and are not notarized, so macOS may require approval on first launch. Homebrew cask `fade-out` is planned and is not available yet.
+Download the universal DMG from this repository's Releases page. The release workflow creates the universal app, DMG, and package. Fade Out checks the latest GitHub release directly and installs its universal DMG; no separate update feed is required. Homebrew cask `fade-out` is planned and is not available yet.
 
-Release builds are universal for Apple silicon and Intel. They are sealed with an ad-hoc signature for integrity and in-app updates, but they are not Developer ID signed or notarized, so macOS may still require explicit approval on first launch.
+Release builds are universal for Apple silicon and Intel. They are Developer ID signed when the signing certificate is configured; otherwise they use an ad-hoc signature. Releases are not notarized, so macOS may still require explicit approval on first launch.
 
 ## How it works
 

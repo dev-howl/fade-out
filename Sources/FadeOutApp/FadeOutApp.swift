@@ -1,106 +1,194 @@
 import AppKit
-import Sparkle
+import Foundation
 import SwiftUI
-
-@MainActor
-private final class ImmediateInstallUpdateDelegate: NSObject, SPUUpdaterDelegate {
-    func updater(_ updater: SPUUpdater,
-                 willInstallUpdateOnQuit item: SUAppcastItem,
-                 immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-        // The user already asked Fade Out to update. Once the verified archive has
-        // downloaded, install it immediately and let Sparkle relaunch the app.
-        DispatchQueue.main.async { immediateInstallHandler() }
-        return true
-    }
-}
 
 @MainActor
 final class UpdateController: ObservableObject {
     static let websiteURL = URL(string: "https://leon-bishop.github.io/fade-out/")!
+    private static let latestReleaseURL = URL(string: "https://api.github.com/repos/leon-bishop/fade-out/releases/latest")!
+    private static let automaticUpdatesKey = "FadeOutAutomaticallyInstallsUpdates"
 
-    let updaterController: SPUStandardUpdaterController
-    private let updaterDelegate: ImmediateInstallUpdateDelegate
     @Published private(set) var automaticallyUpdates: Bool
     @Published private(set) var isChecking = false
     @Published private(set) var updateMessage: String?
 
     init(startingUpdater: Bool = true) {
-        let delegate = ImmediateInstallUpdateDelegate()
-        let controller = SPUStandardUpdaterController(
-            startingUpdater: startingUpdater,
-            updaterDelegate: delegate,
-            userDriverDelegate: nil
-        )
-        updaterDelegate = delegate
-        updaterController = controller
-        automaticallyUpdates = controller.updater.automaticallyDownloadsUpdates
+        automaticallyUpdates = UserDefaults.standard.bool(forKey: Self.automaticUpdatesKey)
+        guard startingUpdater, automaticallyUpdates else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            await self?.checkForUpdates(silent: true)
+        }
     }
 
-    func checkForUpdates() async {
-        guard !isChecking else { return }
-        guard let feedURL = updaterController.updater.feedURL else {
-            updateMessage = "The update service is not configured yet."
-            return
-        }
+    func checkForUpdates() async { await checkForUpdates(silent: false) }
 
+    func setAutomaticallyUpdates(_ enabled: Bool) {
+        automaticallyUpdates = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.automaticUpdatesKey)
+        if enabled { Task { [weak self] in await self?.checkForUpdates(silent: true) } }
+    }
+
+    func openWebsite() { NSWorkspace.shared.open(Self.websiteURL) }
+
+    private func checkForUpdates(silent: Bool) async {
+        guard !isChecking else { return }
         isChecking = true
-        updateMessage = nil
+        if !silent { updateMessage = nil }
         defer { isChecking = false }
 
         do {
-            var request = URLRequest(url: feedURL)
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.timeoutInterval = 12
-            let (data, response) = try await URLSession.shared.data(for: request)
-            let feed = String(decoding: data, as: UTF8.self)
-            guard let httpResponse = response as? HTTPURLResponse,
-                  (200..<300).contains(httpResponse.statusCode),
-                  feed.contains("<rss") else {
-                updateMessage = "Your app is up to date."
+            let release = try await Self.fetchLatestRelease()
+            let newestVersion = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            let installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+            guard Self.isVersion(newestVersion, newerThan: installedVersion) else {
+                if !silent { updateMessage = "Your app is up to date." }
                 return
             }
 
-            let latestBuild = Self.firstMatch(in: feed,
-                                              pattern: #"<sparkle:version>([^<]+)</sparkle:version>"#)
-                .flatMap(Int.init) ?? 0
-            let currentBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
-                .flatMap(Int.init) ?? 0
-            guard latestBuild > currentBuild else {
-                updateMessage = "Your app is up to date."
-                return
+            guard let asset = release.assets.first(where: {
+                let name = $0.name.lowercased()
+                return name.hasSuffix("-universal.dmg") || name == "fadeout.dmg"
+            }) ?? release.assets.first(where: { $0.name.lowercased().hasSuffix(".dmg") }) else {
+                throw UpdateError.missingDMG
             }
 
-            // A manual click is the user's consent to complete this update. Sparkle
-            // downloads in the background, verifies the EdDSA signature, and the
-            // delegate above immediately installs and relaunches when ready.
-            updaterController.updater.automaticallyChecksForUpdates = true
-            updaterController.updater.automaticallyDownloadsUpdates = true
-            automaticallyUpdates = true
-            updateMessage = "Downloading the update. Fade Out will install it and relaunch automatically."
-            updaterController.updater.checkForUpdatesInBackground()
+            updateMessage = "Downloading Fade Out \(newestVersion)…"
+            let (downloadedFile, response) = try await URLSession.shared.download(from: asset.browserDownloadURL)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw UpdateError.downloadFailed
+            }
+
+            updateMessage = "Preparing the update…"
+            let preparedApp = try await Task.detached(priority: .userInitiated) {
+                try Self.prepareDownloadedUpdate(downloadedFile, expectedVersion: newestVersion)
+            }.value
+            try Self.launchInstaller(for: preparedApp)
+            updateMessage = "Installing and relaunching…"
+            NSApp.terminate(nil)
         } catch {
-            updateMessage = "Couldn’t reach the update service. Check your connection and try again."
+            if !silent {
+                updateMessage = (error as? UpdateError)?.message
+                    ?? "Couldn’t download the update. Check your connection and try again."
+            }
         }
     }
 
-    func setAutomaticallyUpdates(_ enabled: Bool) {
-        if enabled {
-            updaterController.updater.automaticallyChecksForUpdates = true
+    private static func fetchLatestRelease() async throws -> GitHubRelease {
+        var request = URLRequest(url: latestReleaseURL)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 15
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("FadeOut-Updater", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw UpdateError.releaseUnavailable
         }
-        updaterController.updater.automaticallyDownloadsUpdates = enabled
-        automaticallyUpdates = updaterController.updater.automaticallyDownloadsUpdates
+        return try JSONDecoder().decode(GitHubRelease.self, from: data)
     }
 
-    func openWebsite() {
-        NSWorkspace.shared.open(Self.websiteURL)
+    nonisolated private static func prepareDownloadedUpdate(_ downloadedFile: URL,
+                                                            expectedVersion: String) throws -> URL {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent("FadeOutUpdate-\(UUID().uuidString)")
+        let dmg = root.appendingPathComponent("FadeOut.dmg")
+        let mount = root.appendingPathComponent("mount")
+        let stagedApp = root.appendingPathComponent("FadeOut.app")
+        try manager.createDirectory(at: mount, withIntermediateDirectories: true)
+        try manager.moveItem(at: downloadedFile, to: dmg)
+
+        guard try run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mount.path, dmg.path]).status == 0 else {
+            throw UpdateError.invalidDMG
+        }
+        defer { _ = try? run("/usr/bin/hdiutil", ["detach", mount.path, "-force"]) }
+
+        let sourceApp = mount.appendingPathComponent("FadeOut.app")
+        guard let bundle = Bundle(url: sourceApp),
+              bundle.bundleIdentifier == "com.howldev.fadeout",
+              bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == expectedVersion else {
+            throw UpdateError.invalidApp
+        }
+        guard try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", sourceApp.path]).status == 0 else {
+            throw UpdateError.invalidApp
+        }
+        guard try run("/usr/bin/ditto", [sourceApp.path, stagedApp.path]).status == 0 else {
+            throw UpdateError.installPreparationFailed
+        }
+        return stagedApp
     }
 
-    private static func firstMatch(in text: String, pattern: String) -> String? {
-        guard let expression = try? NSRegularExpression(pattern: pattern),
-              let match = expression.firstMatch(in: text,
-                                                range: NSRange(text.startIndex..., in: text)),
-              let range = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[range])
+    private static func launchInstaller(for preparedApp: URL) throws {
+        let targetApp = Bundle.main.bundleURL
+        guard targetApp.pathExtension == "app" else { throw UpdateError.invalidInstallLocation }
+        let helper = preparedApp.deletingLastPathComponent().appendingPathComponent("install-update.zsh")
+        let script = """
+        #!/bin/zsh
+        set -e
+        source_app="$1"
+        target_app="$2"
+        running_pid="$3"
+        while /bin/kill -0 "$running_pid" 2>/dev/null; do /bin/sleep 0.2; done
+        replacement="${target_app}.new"
+        backup="${target_app}.previous"
+        /bin/rm -rf "$replacement" "$backup"
+        /usr/bin/ditto "$source_app" "$replacement"
+        if [[ -e "$target_app" ]]; then /bin/mv "$target_app" "$backup"; fi
+        /bin/mv "$replacement" "$target_app"
+        /usr/bin/open "$target_app"
+        /bin/rm -rf "$backup" "${source_app:h}"
+        """
+        try script.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = [helper.path, preparedApp.path, targetApp.path, String(ProcessInfo.processInfo.processIdentifier)]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+    }
+
+    nonisolated private static func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: Data) {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        process.waitUntilExit()
+        return (process.terminationStatus, pipe.fileHandleForReading.readDataToEndOfFile())
+    }
+
+    private static func isVersion(_ candidate: String, newerThan installed: String) -> Bool {
+        candidate.compare(installed, options: .numeric) == .orderedDescending
+    }
+}
+
+private struct GitHubRelease: Decodable, Sendable {
+    let tagName: String
+    let assets: [GitHubAsset]
+    enum CodingKeys: String, CodingKey { case tagName = "tag_name", assets }
+}
+
+private struct GitHubAsset: Decodable, Sendable {
+    let name: String
+    let browserDownloadURL: URL
+    enum CodingKeys: String, CodingKey { case name, browserDownloadURL = "browser_download_url" }
+}
+
+private enum UpdateError: Error {
+    case releaseUnavailable, missingDMG, downloadFailed, invalidDMG, invalidApp
+    case installPreparationFailed, invalidInstallLocation
+
+    var message: String {
+        switch self {
+        case .releaseUnavailable: "Couldn’t reach the Fade Out release service."
+        case .missingDMG: "The latest release does not include a macOS DMG yet."
+        case .downloadFailed: "The update download failed. Please try again."
+        case .invalidDMG, .invalidApp: "The downloaded update could not be verified."
+        case .installPreparationFailed: "Fade Out couldn’t prepare the update for installation."
+        case .invalidInstallLocation: "Move Fade Out to Applications before updating."
+        }
     }
 }
 

@@ -78,13 +78,6 @@ struct MixerView: View {
         return max(54, usableWidth / CGFloat(channelCount))
     }
 
-    private var hasGroupableApps: Bool {
-        let stackablePriorities: [AppSortPriority] = [.music, .browser, .communication]
-        return stackablePriorities.contains { priority in
-            model.rows.lazy.filter { $0.sortPriority == priority }.prefix(2).count > 1
-        }
-    }
-
     private var mixerItems: [MixerItem] {
         guard stacksEnabled else { return model.rows.map(MixerItem.app) }
         var emitted = Set<MixerStackKind>()
@@ -180,7 +173,6 @@ struct MixerView: View {
 
     private var stacksButton: some View {
         Button {
-            guard stacksEnabled || hasGroupableApps else { return }
             withAnimation(.easeInOut(duration: 0.18)) {
                 stacksEnabled.toggle()
                 if !stacksEnabled { expandedStacks.removeAll() }
@@ -659,9 +651,7 @@ struct MixerView: View {
     }
 
     private func verticalFader(value: Binding<Double>, label: String) -> some View {
-        ForestFader(value: value, color: violet)
-            .frame(width: 76)
-            .rotationEffect(.degrees(-90))
+        VerticalForestFader(value: value, color: violet)
             .frame(width: 20, height: 76)
             .accessibilityLabel(label)
     }
@@ -1031,6 +1021,56 @@ private struct ForestFader: View {
     }
 }
 
+private struct VerticalForestFader: View {
+    @Binding var value: Double
+    let color: Color
+    private let knobSize: CGFloat = 15
+
+    var body: some View {
+        GeometryReader { geometry in
+            let travel = max(0, geometry.size.height - knobSize)
+            let progress = min(1, max(0, value))
+            let knobOffset = travel * (1 - progress)
+
+            ZStack(alignment: .top) {
+                Capsule()
+                    .fill(Color.white.opacity(0.42))
+                    .frame(width: 4)
+                    .overlay { Capsule().stroke(color.opacity(0.14), lineWidth: 0.65) }
+
+                VStack(spacing: 0) {
+                    Spacer(minLength: knobOffset + knobSize / 2)
+                    Capsule().fill(color.opacity(0.96)).frame(width: 4)
+                }
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: knobSize, height: knobSize)
+                    .overlay { Circle().stroke(color.opacity(0.12), lineWidth: 0.7) }
+                    .shadow(color: Color.black.opacity(0.10), radius: 2.5, y: 1)
+                    .offset(y: knobOffset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0).onChanged { drag in
+                    guard travel > 0 else { return }
+                    value = min(1, max(0, 1 - (drag.location.y - knobSize / 2) / travel))
+                }
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue("\(Int(value * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(1, value + 0.05)
+            case .decrement: value = max(0, value - 0.05)
+            @unknown default: break
+            }
+        }
+    }
+}
+
 struct MixerView_Previews: PreviewProvider {
     static var previews: some View {
         MixerView(model: .preview(), updates: UpdateController(startingUpdater: false))
@@ -1099,17 +1139,21 @@ private struct NativeScrollerStyler: NSViewRepresentable {
                     if let scrollView = current as? NSScrollView {
                         scrollView.scrollerStyle = .overlay
                         scrollView.autohidesScrollers = false
+                        let documentSize = scrollView.documentView?.bounds.size ?? .zero
+                        let viewportSize = scrollView.contentView.bounds.size
                         switch axis {
                         case .horizontal:
-                            if !(scrollView.horizontalScroller is ForestScroller) {
+                            let overflows = documentSize.width > viewportSize.width + 1
+                            if overflows, !(scrollView.horizontalScroller is ForestScroller) {
                                 scrollView.horizontalScroller = ForestScroller()
                             }
-                            scrollView.hasHorizontalScroller = true
+                            scrollView.hasHorizontalScroller = overflows
                         case .vertical:
-                            if !(scrollView.verticalScroller is ForestScroller) {
+                            let overflows = documentSize.height > viewportSize.height + 1
+                            if overflows, !(scrollView.verticalScroller is ForestScroller) {
                                 scrollView.verticalScroller = ForestScroller()
                             }
-                            scrollView.hasVerticalScroller = true
+                            scrollView.hasVerticalScroller = overflows
                         }
                         return
                     }
