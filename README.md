@@ -11,6 +11,7 @@ Fade Out is a small, native macOS menu bar mixer. Lower one app without changing
 - Master and per-app volume controls for launched apps; saved levels take effect when they play audio
 - One-click mute, app icons, and a selectable output device
 - Saved levels by bundle ID and optional launch at login
+- Built-in secure updates with manual checking, automatic installation, and a website shortcut
 - Keyboard and VoiceOver labels, light and dark appearance
 - No tap at 100% volume when master and app levels are both unchanged
 
@@ -31,9 +32,9 @@ The reusable audio engine is also a Swift package: `swift build` and `swift test
 
 ### Releases
 
-Download `FadeOut.app.zip` from this repository's Releases page when the first signed release is published. The release workflow also makes an unsigned universal build artifact for maintainers. Homebrew cask `fade-out` is planned and is not available yet.
+Download `FadeOut.app.zip` from this repository's Releases page. The release workflow creates the universal app, package, and signed Sparkle update feed. Homebrew cask `fade-out` is planned and is not available yet.
 
-An unsigned universal macOS installer is available at [`dist/FadeOut-1.0.0-unsigned-universal.pkg`](dist/FadeOut-1.0.0-unsigned-universal.pkg). It installs Fade Out in `/Applications`. Because it is not signed or notarized, macOS may require explicit approval to open it; it should not be presented as a signed public release.
+Release builds are universal for Apple silicon and Intel. They are sealed with an ad-hoc signature for integrity and in-app updates, but they are not Developer ID signed or notarized, so macOS may still require explicit approval on first launch.
 
 ## How it works
 

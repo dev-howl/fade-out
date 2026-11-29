@@ -44,6 +44,7 @@ struct FadeOutAudioTests {
 
     @Test func appPriorityOrdersMusicBrowserCommunicationThenOther() {
         #expect(AppSortPriority.classify(bundleID: "com.spotify.client", name: "Spotify") == .music)
+        #expect(AppSortPriority.classify(bundleID: "com.kv.Aural", name: "Aural") == .music)
         #expect(AppSortPriority.classify(bundleID: "com.google.Chrome.app.pwa", name: "YouTube Music") == .music)
         #expect(AppSortPriority.classify(bundleID: "com.apple.Safari", name: "Safari") == .browser)
         #expect(AppSortPriority.classify(bundleID: "com.hnc.Discord", name: "Discord") == .communication)
@@ -51,6 +52,16 @@ struct FadeOutAudioTests {
         #expect(AppSortPriority.music < .browser)
         #expect(AppSortPriority.browser < .communication)
         #expect(AppSortPriority.communication < .other)
+    }
+
+    @Test func musicDirectoryRecognizesDockAndMenuBarPlayers() {
+        #expect(MusicAppDirectory.contains(bundleID: "com.kv.Aural", name: "Aural"))
+        #expect(MusicAppDirectory.contains(bundleID: "com.spotify.client", name: "Spotify"))
+        #expect(!MusicAppDirectory.contains(
+            bundleID: "com.spotify.client.helper", name: "Spotify Networking"))
+        #expect(MusicAppDirectory.contains(bundleID: "unknown.direct.build", name: "Plexamp"))
+        #expect(!MusicAppDirectory.contains(bundleID: "com.apple.Terminal", name: "Terminal"))
+        #expect(AppSortPriority.classify(bundleID: "unknown.direct.build", name: "Aural") == .music)
     }
 
     @Test func visibilityExcludesNonAudioUtilitiesButKeepsSilentCapableApps() {
@@ -65,12 +76,27 @@ struct FadeOutAudioTests {
             categoryIdentifier: "public.app-category.developer-tools"))
         #expect(AppVisibilityPolicy.shouldShow(
             bundleID: "com.spotify.client", name: "Spotify",
-            categoryIdentifier: "public.app-category.music"))
+            categoryIdentifier: "public.app-category.music",
+            isActivelyProducingSound: false))
+        #expect(AppVisibilityPolicy.shouldShow(
+            bundleID: "com.kv.Aural", name: "Aural",
+            categoryIdentifier: nil,
+            isActivelyProducingSound: false))
         #expect(AppVisibilityPolicy.shouldShow(
             bundleID: "com.apple.Safari", name: "Safari",
-            categoryIdentifier: "public.app-category.productivity"))
+            categoryIdentifier: "public.app-category.productivity",
+            isActivelyProducingSound: false))
         #expect(AppVisibilityPolicy.shouldShow(
             bundleID: "com.hnc.Discord", name: "Discord",
-            categoryIdentifier: "public.app-category.social-networking"))
+            categoryIdentifier: "public.app-category.social-networking",
+            isActivelyProducingSound: false))
+        #expect(!AppVisibilityPolicy.shouldShow(
+            bundleID: "com.apple.mail", name: "Mail",
+            categoryIdentifier: "public.app-category.productivity",
+            isActivelyProducingSound: false))
+        #expect(AppVisibilityPolicy.shouldShow(
+            bundleID: "com.apple.mail", name: "Mail",
+            categoryIdentifier: "public.app-category.productivity",
+            isActivelyProducingSound: true))
     }
 }
