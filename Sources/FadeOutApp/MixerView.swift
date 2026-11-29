@@ -1055,7 +1055,8 @@ private struct VerticalForestFader: View {
             .gesture(
                 DragGesture(minimumDistance: 0).onChanged { drag in
                     guard travel > 0 else { return }
-                    value = min(1, max(0, 1 - (drag.location.y - knobSize / 2) / travel))
+                    let position = CGFloat(1) - (drag.location.y - knobSize / 2) / travel
+                    value = Double(min(CGFloat(1), max(CGFloat(0), position)))
                 }
             )
         }
