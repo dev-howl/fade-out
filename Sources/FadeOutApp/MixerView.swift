@@ -886,11 +886,11 @@ struct MixerView: View {
 
     private var footer: some View {
         ZStack {
-            Text("ck")
+            Text("howl-dev")
                 .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                 .tracking(0.7)
                 .foregroundStyle(mutedInk.opacity(0.78))
-                .accessibilityLabel("ck")
+                .accessibilityLabel("howl-dev")
                 .allowsHitTesting(false)
 
             HStack {

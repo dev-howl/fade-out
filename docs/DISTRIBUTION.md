@@ -6,7 +6,7 @@ The release workflow builds a universal `arm64` and `x86_64` app. It applies a D
 
 Fade Out checks the repository's latest GitHub Release directly. A release is updateable when its tag contains a newer semantic version and it includes a DMG whose name ends in `-universal.dmg`. The app downloads that DMG, verifies its HTTP response, bundle identifier, version, and code-signing integrity, then installs and relaunches itself. No appcast or Sparkle key is required.
 
-Tag releases with an increasing version such as `v1.3.0`. The version in the app bundle must match the tag without the leading `v`.
+Tag releases with an increasing version such as `v1.3.1`. The version in the app bundle must match the tag without the leading `v`.
 
 The release workflow accepts `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`, and `KEYCHAIN_PASSWORD` repository secrets. When present, it signs every release with the stable Developer ID identity. This is required for macOS to preserve System Audio Recording permission across app updates. Without these secrets, the workflow falls back to ad-hoc signing and macOS may treat each update as a different application identity. Releases are not notarized.
 
