@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MixerView: View {
     @ObservedObject var model: MixerModel
+    @ObservedObject var updates: UpdateController
     @State private var showingAbout = false
     @State private var hoveredAppID: String?
     @State private var compactScrollID: Int? = 0
@@ -28,9 +29,16 @@ struct MixerView: View {
         .environment(\.controlActiveState, .active)
         .animation(.easeInOut(duration: 0.22), value: layoutStyle)
         .alert("About Fade Out", isPresented: $showingAbout) {
-            Button("Done") {}
+            Button("Check for Updates") {
+                Task {
+                    await updates.checkForUpdates()
+                    showingAbout = true
+                }
+            }
+            .disabled(updates.isChecking)
+            Button("Done", role: .cancel) {}
         } message: {
-            Text("Fade out the noise.\n\nMade by Howl Dev")
+            Text(updates.updateMessage ?? "Fade out the noise.\n\nMade by Howl Dev")
         }
     }
 
@@ -415,7 +423,7 @@ private extension View {
 }
 
 struct MixerView_Previews: PreviewProvider {
-    static var previews: some View { MixerView(model: .preview()) }
+    static var previews: some View { MixerView(model: .preview(), updates: UpdateController(startingUpdater: false)) }
 }
 
 private enum NativeScrollAxis {
