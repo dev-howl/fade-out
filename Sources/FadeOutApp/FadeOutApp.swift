@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class UpdateController: ObservableObject {
     static let websiteURL = URL(string: "https://leon-bishop.github.io/fade-out/")!
-    private static let latestReleaseURL = URL(string: "https://github.com/Leon-Bishop/fade-out/releases/latest")!
+    private static let latestReleaseURL = URL(string: "https://github.com/dev-howl/fade-out/releases/latest")!
     private static let automaticUpdatesKey = "FadeOutAutomaticallyInstallsUpdates"
 
     @Published private(set) var automaticallyUpdates: Bool
@@ -92,7 +92,7 @@ final class UpdateController: ObservableObject {
         }
         let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
         guard !version.isEmpty,
-              let downloadURL = URL(string: "https://github.com/Leon-Bishop/fade-out/releases/download/\(tag)/FadeOut-\(version)-universal.dmg") else {
+              let downloadURL = URL(string: "https://github.com/dev-howl/fade-out/releases/download/\(tag)/FadeOut-\(version)-universal.dmg") else {
             throw UpdateError.releaseUnavailable
         }
         return GitHubRelease(tagName: tag,
