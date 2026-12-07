@@ -65,6 +65,16 @@ struct FadeOutAudioTests {
     }
 
     @Test func visibilityExcludesNonAudioUtilitiesButKeepsSilentCapableApps() {
+        #expect(AppVisibilityPolicy.isHelperProcess(
+            bundleID: "com.hnc.Discord.Helper", name: "Discord Helper"))
+        #expect(!AppVisibilityPolicy.shouldShow(
+            bundleID: "com.hnc.Discord.Helper", name: "Discord Helper",
+            categoryIdentifier: "public.app-category.social-networking",
+            isActivelyProducingSound: true))
+        #expect(AppVisibilityPolicy.isHelperProcess(
+            bundleID: "com.spotify.client.helper", name: "Spotify Networking"))
+        #expect(!AppVisibilityPolicy.isHelperProcess(
+            bundleID: "com.hnc.Discord", name: "Discord"))
         #expect(!AppVisibilityPolicy.shouldShow(
             bundleID: "com.apple.Terminal", name: "Terminal",
             categoryIdentifier: "public.app-category.utilities"))

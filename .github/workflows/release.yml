@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   universal-app:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Test
@@ -47,11 +47,7 @@ jobs:
             FadeOut-unsigned-universal.pkg
             FadeOut-*-universal.dmg
             designated-requirement.txt
-      - name: Create draft for a new release
+      - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            exit 0
-          fi
-          gh release create "$GITHUB_REF_NAME" FadeOut.app.zip FadeOut-unsigned-universal.pkg FadeOut-*-universal.dmg --draft --title "$GITHUB_REF_NAME" --notes "Universal Fade Out build. The app updates directly from the release DMG."
+        run: gh release create "$GITHUB_REF_NAME" FadeOut.app.zip FadeOut-unsigned-universal.pkg FadeOut-*-universal.dmg --draft --title "$GITHUB_REF_NAME" --notes "Universal Fade Out build. The app updates directly from the release DMG."

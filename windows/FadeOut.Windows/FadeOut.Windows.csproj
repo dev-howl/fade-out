@@ -10,7 +10,7 @@
     <AssemblyName>FadeOut</AssemblyName>
     <RootNamespace>FadeOut.Windows</RootNamespace>
     <ApplicationIcon>Assets\FadeOut.ico</ApplicationIcon>
-    <Version>1.0</Version>
+    <Version>1.0.0</Version>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

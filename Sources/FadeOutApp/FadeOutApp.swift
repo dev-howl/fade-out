@@ -4,8 +4,8 @@ import SwiftUI
 
 @MainActor
 final class UpdateController: ObservableObject {
-    static let websiteURL = URL(string: "https://dev-howl.github.io/fade-out/")!
-    private static let latestReleaseURL = URL(string: "https://github.com/dev-howl/fade-out/releases/latest")!
+    static let websiteURL = URL(string: "https://leon-bishop.github.io/fade-out/")!
+    private static let latestReleaseURL = URL(string: "https://github.com/Leon-Bishop/fade-out/releases/latest")!
     private static let automaticUpdatesKey = "FadeOutAutomaticallyInstallsUpdates"
 
     @Published private(set) var automaticallyUpdates: Bool
@@ -42,7 +42,7 @@ final class UpdateController: ObservableObject {
             let newestVersion = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
             let installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
             guard Self.isVersion(newestVersion, newerThan: installedVersion) else {
-                if !silent { updateMessage = "Fade Out \(installedVersion) is up to date." }
+                if !silent { updateMessage = "Your app is up to date." }
                 return
             }
 
@@ -75,25 +75,16 @@ final class UpdateController: ObservableObject {
     }
 
     private static func fetchLatestRelease() async throws -> GitHubRelease {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-
-        var request = URLRequest(url: latestReleaseURL,
-                                 cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
-                                 timeoutInterval: 15)
+        var request = URLRequest(url: latestReleaseURL)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 15
         request.setValue("text/html", forHTTPHeaderField: "Accept")
-        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("FadeOut-Updater/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")",
                          forHTTPHeaderField: "User-Agent")
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
               let finalURL = http.url,
-              finalURL.scheme == "https",
-              finalURL.host?.lowercased() == "github.com",
               let tag = finalURL.pathComponents.last,
               finalURL.path.contains("/releases/tag/"),
               !tag.isEmpty else {
@@ -101,7 +92,7 @@ final class UpdateController: ObservableObject {
         }
         let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
         guard !version.isEmpty,
-              let downloadURL = URL(string: "https://github.com/dev-howl/fade-out/releases/download/\(tag)/FadeOut-\(version)-universal.dmg") else {
+              let downloadURL = URL(string: "https://github.com/Leon-Bishop/fade-out/releases/download/\(tag)/FadeOut-\(version)-universal.dmg") else {
             throw UpdateError.releaseUnavailable
         }
         return GitHubRelease(tagName: tag,

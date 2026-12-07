@@ -111,12 +111,17 @@ final class MixerModel: ObservableObject {
             ($0.activationPolicy == .regular || $0.activationPolicy == .accessory) &&
                 !$0.isTerminated &&
                 $0.bundleIdentifier != "com.howldev.fadeout" &&
-                $0.bundleIdentifier != nil
+                $0.bundleIdentifier != nil &&
+                !AppVisibilityPolicy.isHelperProcess(
+                    bundleID: $0.bundleIdentifier ?? "",
+                    name: $0.localizedName ?? ""
+                )
         }
 
         var visible: [String: AppRow] = [:]
         for process in observedProcesses {
             guard let identity = canonicalIdentity(for: process, among: runningApps) else { continue }
+            guard !isHelperIdentity(bundleID: identity.bundleID, name: identity.name) else { continue }
             let category = identity.app.flatMap(appCategoryIdentifier(for:))
             guard AppVisibilityPolicy.shouldShow(bundleID: identity.bundleID,
                                                    name: identity.name,
@@ -142,10 +147,9 @@ final class MixerModel: ObservableObject {
         for app in runningApps {
             guard let bundleID = app.bundleIdentifier, visible[bundleID] == nil else { continue }
             let name = app.localizedName ?? bundleID
+            guard !isHelperIdentity(bundleID: bundleID, name: name) else { continue }
             let category = appCategoryIdentifier(for: app)
-            let normalizedIdentity = "\(bundleID) \(name)".lowercased()
-            let helperMarkers = [" helper", "networking", "renderer", "web content", "gpu process"]
-            guard !helperMarkers.contains(where: normalizedIdentity.contains) else { continue }
+            guard !AppVisibilityPolicy.isHelperProcess(bundleID: bundleID, name: name) else { continue }
             let normalizedCategory = category?.lowercased() ?? ""
             let isKnownPlayer = MusicAppDirectory.contains(bundleID: bundleID, name: name)
             let isMusicCategory = normalizedCategory.contains("music") || normalizedCategory.contains("audio")
@@ -168,6 +172,17 @@ final class MixerModel: ObservableObject {
             if $0.sortPriority != $1.sortPriority { return $0.sortPriority < $1.sortPriority }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+    }
+
+    /// Core Audio and AppKit do not always agree on helper metadata. Keep this final guard in
+    /// the row builder so a helper can never escape as its own channel on unusual app bundles.
+    private func isHelperIdentity(bundleID: String, name: String) -> Bool {
+        let identity = "\(bundleID) \(name)".lowercased()
+        let markers = [
+            " helper", ".helper", "networking", "renderer", "web content", "webcontent",
+            "gpu process", ".gpu", "graphics and media"
+        ]
+        return markers.contains(where: identity.contains)
     }
 
     private func canonicalIdentity(for process: AudioProcess, among apps: [NSRunningApplication])
@@ -225,9 +240,7 @@ final class MixerModel: ObservableObject {
         }
 
         // Unresolved renderer/helper processes should never become duplicate mixer rows.
-        let helperIdentity = (directName + " " + process.bundleID).lowercased()
-        let helperMarkers = ["graphics and media", " helper", "renderer", "web content", "gpu process"]
-        if helperMarkers.contains(where: helperIdentity.contains) { return nil }
+        if AppVisibilityPolicy.isHelperProcess(bundleID: process.bundleID, name: directName) { return nil }
 
         // A HAL client that cannot be resolved to a regular .app is a daemon/process, not a
         // mixer channel (for example assistantd or com.apple.accessibility.heard).
