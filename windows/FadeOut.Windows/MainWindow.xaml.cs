@@ -70,7 +70,7 @@ public partial class MainWindow : Window
         if (!_updatingMaster) _audio.MasterVolume = e.NewValue;
     }
 
-    private void Mute_Click(object sender, RoutedEventArgs e)
+    private static void Mute_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: AppMixerItem item }) item.ToggleMute();
     }

@@ -29,6 +29,7 @@ final class MixerModel: ObservableObject {
     private let settings: SettingsStore
     private var rememberedUnmuted: [String: Double] = [:]
     private var observedProcesses: [AudioProcess] = []
+    private var mixerOwnerByProcess: [UInt32: String] = [:]
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var followsSystemOutput: Bool
     private var didRequestCaptureThisLaunch = false
@@ -119,9 +120,11 @@ final class MixerModel: ObservableObject {
         }
 
         var visible: [String: AppRow] = [:]
+        var owners: [UInt32: String] = [:]
         for process in observedProcesses {
             guard let identity = canonicalIdentity(for: process, among: runningApps) else { continue }
             guard !isHelperIdentity(bundleID: identity.bundleID, name: identity.name) else { continue }
+            owners[process.id] = identity.bundleID
             let category = identity.app.flatMap(appCategoryIdentifier(for:))
             guard AppVisibilityPolicy.shouldShow(bundleID: identity.bundleID,
                                                    name: identity.name,
@@ -168,6 +171,7 @@ final class MixerModel: ObservableObject {
             )
         }
 
+        mixerOwnerByProcess = owners
         rows = visible.values.sorted {
             if $0.sortPriority != $1.sortPriority { return $0.sortPriority < $1.sortPriority }
             return $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -250,21 +254,6 @@ final class MixerModel: ObservableObject {
     private func appCategoryIdentifier(for app: NSRunningApplication) -> String? {
         guard let url = app.bundleURL, let bundle = Bundle(url: url) else { return nil }
         return bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String
-    }
-
-    private func appBundleID(for process: AudioProcess, among bundleIDs: [String]? = nil) -> String? {
-        let candidates = bundleIDs ?? rows.map(\.bundleID)
-        let runningBundleID = NSRunningApplication(processIdentifier: process.pid)?.bundleIdentifier
-        let owningBundleID = owningApplicationBundleID(for: process.pid)
-        for identifier in [owningBundleID, process.bundleID, runningBundleID].compactMap({ $0 }).filter({ !$0.isEmpty }) {
-            if candidates.contains(identifier) { return identifier }
-            if let owner = candidates
-                .filter({ identifier.hasPrefix($0 + ".") })
-                .max(by: { $0.count < $1.count }) {
-                return owner
-            }
-        }
-        return nil
     }
 
     private func owningApplicationBundleID(for pid: pid_t) -> String? {
@@ -480,8 +469,11 @@ final class MixerModel: ObservableObject {
         var firstError: String?
         var mappedCount = 0
         for process in observedProcesses {
-            guard let bundleID = appBundleID(for: process),
-                  let row = rows.first(where: { $0.bundleID == bundleID }) else { continue }
+            guard let bundleID = mixerOwnerByProcess[process.id],
+                  let row = rows.first(where: { $0.bundleID == bundleID }) else {
+                engine.remove(processID: process.id)
+                continue
+            }
             mappedCount += 1
             do {
                 try engine.setGain(Float(row.volume * masterVolume), for: process, output: output)
