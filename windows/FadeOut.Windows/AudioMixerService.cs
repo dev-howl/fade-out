@@ -1,3 +1,4 @@
+using System.IO;
 using System.Diagnostics;
 using System.Drawing;
 using System.Text.Json;
@@ -5,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 
 namespace FadeOut.Windows;
 
